@@ -48,17 +48,18 @@ jobs:
           export DISPLAY=:99 APPIMAGE_EXTRACT_AND_RUN=1
           mkdir -p shots
 
-          "$app" --saver & pid=$!
-          sleep 10
+          # run each in its own process group so the whole Electron tree can be stopped
+          setsid "$app" --saver & pid=$!
+          sleep 15
           kill -0 $pid   # still running = started fine
           import -window root shots/saver.png
-          kill $pid; wait $pid || true
+          kill -TERM -- -$pid; sleep 3; kill -KILL -- -$pid 2>/dev/null || true
 
-          "$app" & pid=$!
-          sleep 10
+          setsid "$app" & pid=$!
+          sleep 15
           kill -0 $pid
           import -window root shots/control-panel.png
-          kill $pid; wait $pid || true
+          kill -TERM -- -$pid; sleep 3; kill -KILL -- -$pid 2>/dev/null || true
 
           "$app" --set-wait 5
           grep -q '"waitMinutes": 5' ~/.config/"Lights Out"/daemon.json
