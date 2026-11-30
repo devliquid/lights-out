@@ -17,8 +17,8 @@ jobs:
       run:
         working-directory: lights-out-linux
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
       - name: Build AppImage and tarball
@@ -62,20 +62,20 @@ jobs:
 
           "$app" --set-wait 5
           grep -q '"waitMinutes": 5' ~/.config/"Lights Out"/daemon.json
-          HOME=/tmp/fakehome "$app" --install
+          env -u XDG_CONFIG_HOME -u XDG_DATA_HOME HOME=/tmp/fakehome "$app" --install
           test -f /tmp/fakehome/.local/share/applications/lights-out.desktop
           test -f /tmp/fakehome/.config/autostart/lights-out-daemon.desktop
           test -x /tmp/fakehome/.local/bin/LightsOut.AppImage
-          HOME=/tmp/fakehome "$app" --uninstall
-          test ! -e /tmp/fakehome/.local/share/applications/lights-out.desktop
+          env -u XDG_CONFIG_HOME -u XDG_DATA_HOME HOME=/tmp/fakehome "$app" --uninstall
+          test ! -e /tmp/fakehome/.local/share/applications/lights-out.desktop && test ! -e /tmp/fakehome/.config/autostart/lights-out-daemon.desktop
           echo "run OK"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: linux
           path: |
             lights-out-linux/dist/*.AppImage
             lights-out-linux/dist/*.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: linux-screenshots
           path: lights-out-linux/shots
@@ -83,11 +83,11 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build exe and scr
         shell: pwsh
         run: ./lights-out-win/build.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: windows
           path: |
@@ -99,7 +99,7 @@ jobs:
     needs: [linux, windows]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with:
           pattern: '{linux,windows}'
           merge-multiple: true
