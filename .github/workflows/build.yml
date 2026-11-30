@@ -1,0 +1,112 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: lights-out-linux
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build AppImage and tarball
+        run: |
+          npm ci --no-audit --no-fund
+          npm run dist
+      - name: Check the SquashFS image
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq squashfs-tools xvfb imagemagick libasound2t64 libgbm1 libnss3 libgtk-3-0t64 > /dev/null
+          app=$(ls dist/*.AppImage)
+          chmod +x "$app"
+          off=$("$app" --appimage-offset)
+          echo "squashfs offset: $off"
+          unsquashfs -o "$off" -s "$app"
+          unsquashfs -o "$off" -d /tmp/unsq "$app" > /dev/null
+          (cd /tmp && "$OLDPWD/$app" --appimage-extract > /dev/null)
+          diff -r dist/linux-unpacked /tmp/unsq --exclude=AppRun --exclude='lights-out.*' --exclude=.DirIcon
+          diff -r /tmp/unsq /tmp/squashfs-root
+          test -x /tmp/squashfs-root/AppRun && test -x /tmp/squashfs-root/lights-out
+          tar xzf dist/*.tar.gz -C /tmp && test -x /tmp/LightsOut-*-x64/lights-out
+          echo "image OK"
+      - name: Run it under a virtual display
+        run: |
+          app=$(ls dist/*.AppImage)
+          Xvfb :99 -screen 0 1280x800x24 & sleep 2
+          export DISPLAY=:99 APPIMAGE_EXTRACT_AND_RUN=1
+          mkdir -p shots
+
+          "$app" --saver & pid=$!
+          sleep 10
+          kill -0 $pid   # still running = started fine
+          import -window root shots/saver.png
+          kill $pid; wait $pid || true
+
+          "$app" & pid=$!
+          sleep 10
+          kill -0 $pid
+          import -window root shots/control-panel.png
+          kill $pid; wait $pid || true
+
+          "$app" --set-wait 5
+          grep -q '"waitMinutes": 5' ~/.config/"Lights Out"/daemon.json
+          HOME=/tmp/fakehome "$app" --install
+          test -f /tmp/fakehome/.local/share/applications/lights-out.desktop
+          test -f /tmp/fakehome/.config/autostart/lights-out-daemon.desktop
+          test -x /tmp/fakehome/.local/bin/LightsOut.AppImage
+          HOME=/tmp/fakehome "$app" --uninstall
+          test ! -e /tmp/fakehome/.local/share/applications/lights-out.desktop
+          echo "run OK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            lights-out-linux/dist/*.AppImage
+            lights-out-linux/dist/*.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-screenshots
+          path: lights-out-linux/shots
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build exe and scr
+        shell: pwsh
+        run: ./lights-out-win/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            lights-out-win/dist/LightsOut.exe
+            lights-out-win/dist/LightsOut.scr
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{linux,windows}'
+          merge-multiple: true
+          path: out
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "Lights Out $GITHUB_REF_NAME" \
+            --notes "83 original retro screensavers. Linux: download the AppImage, \`chmod +x\` it and run it (\`--install\` adds it to your menu and starts the idle timer at login). Windows: right-click LightsOut.scr → Install, or run LightsOut.exe for the control panel. The Windows files are unsigned, so SmartScreen may warn."

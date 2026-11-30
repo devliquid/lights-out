@@ -1,0 +1,11 @@
+# unrelated project that lives in this folder
+/GrabZilla/
+
+node_modules/
+lights-out-linux/dist/
+lights-out-linux/app/
+lights-out-linux/shots/
+lights-out-linux/build-res/fonts/
+lights-out-linux/build-res/runtime-x86_64
+lights-out-win/build/
+lights-out-win/dist/

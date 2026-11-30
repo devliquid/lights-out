@@ -1,0 +1,37 @@
+{
+  "name": "lights-out",
+  "productName": "Lights Out",
+  "version": "1.0.0",
+  "description": "83 retro screensavers with a 90s-style control panel",
+  "author": "Lights Out",
+  "license": "MIT",
+  "main": "main.js",
+  "scripts": {
+    "prepare-page": "node prepare.js",
+    "start": "node prepare.js && electron .",
+    "dist": "node prepare.js && electron-builder --linux dir --x64 && node package-linux.js"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "local.lightsout.screensaver",
+    "productName": "Lights Out",
+    "executableName": "lights-out",
+    "artifactName": "LightsOut-${version}-${arch}.${ext}",
+    "directories": { "output": "dist", "buildResources": "build-res" },
+    "files": ["main.js", "preload.js", "app/**", "build-res/icon.png"],
+    "linux": {
+      "category": "Utility",
+      "icon": "build-res/icon.png",
+      "synopsis": "Retro screensavers",
+      "executableArgs": ["--no-sandbox"],
+      "desktop": {
+        "Name": "Lights Out",
+        "Comment": "Retro screensavers and control panel",
+        "Keywords": "screensaver;screen saver;retro;"
+      }
+    }
+  }
+}
