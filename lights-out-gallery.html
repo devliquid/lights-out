@@ -98,7 +98,7 @@ kbd{font-family:inherit;font-size:11px;padding:0 4px;background:var(--face)}
         <div class="checks" style="margin-top:12px">
           <label class="check"><input id="pixel" type="checkbox" checked> Retro pixels (dithered color)</label>
           <label class="check"><input id="scan" type="checkbox" checked> CRT scanlines</label>
-          <label class="check"><input id="sound" type="checkbox" checked> Music and sound effects</label>
+          <label class="check"><input id="sound" type="checkbox" checked> Sound effects</label>
           <label class="check"><input id="rotate" type="checkbox"> Rotate every 2 minutes</label>
           <label class="check" data-linux hidden><input id="lock" type="checkbox"> Ask for my password afterwards</label>
           <label class="check" data-linux hidden><input id="safe" type="checkbox"> Safe graphics, if the picture flickers (from next start)</label>
@@ -111,7 +111,7 @@ kbd{font-family:inherit;font-size:11px;padding:0 4px;background:var(--face)}
         <button class="btn out primary" id="go" type="button">Start</button>
       </div>
     </div>
-    <div class="about">About: Lights Out · <a href="https://games.kb3dprints.com/app/lights-out/" target="_blank" rel="noopener">link</a> · More free apps, get them from our website</div>
+    <div class="about">About: Lights Out<span id="ver"></span> · <a href="https://games.kb3dprints.com/app/lights-out/" target="_blank" rel="noopener">link</a> · More free apps, get them from our website</div>
     <div class="status"><span class="in" id="st1"></span><span class="in" id="st2"></span><span class="in" id="st3"></span></div>
   </div>
 </div>
@@ -123,27 +123,15 @@ const rnd=(a,b)=>a+R()*(b-a);
 const pick=a=>a[Math.floor(R()*a.length)];
 const opts={speed:1,density:1,msg:'Gone for coffee',pixel:true};
 
-/* ---------- Chip sound ---------- */
-const mtof=m=>440*Math.pow(2,(m-69)/12);
-function hashStr(s){let h=7;for(const ch of s)h=(h*31+ch.charCodeAt(0))%2147483647;return h||1}
-function makeSong(id,p){let s=hashStr(id);const r=()=>(s=(s*16807)%2147483647)/2147483647;
-  const phrase=()=>{const out=[];let i=Math.floor(p.scale.length/2);for(let k=0;k<16;k++){if(k%4!==0&&r()<p.rest){out.push(null);continue}i=Math.max(0,Math.min(p.scale.length-1,i+Math.round((r()-.5)*4)));out.push(p.scale[i])}return out};
-  const A=phrase(),B=phrase(),C=B.slice(0,14).concat([p.scale[1],0]);
-  const prog=[[0,5,7,0],[0,-3,5,7],[0,7,5,3],[0,-2,-4,-5]][Math.floor(r()*4)];
-  return{bpm:p.bpm,root:p.root,wave:p.wave,lead:[...A,...B,...A,...C],bass:prog}}
-const Chip={ctx:null,master:null,timer:0,song:null,step:0,next:0,live:false,nbuf:null,
+/* ---------- Sound effects ---------- */
+const Chip={ctx:null,master:null,live:false,nbuf:null,
   init(){try{if(!this.ctx){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return false;this.ctx=new AC();this.master=this.ctx.createGain();this.master.gain.value=.1;this.master.connect(this.ctx.destination);
       const n=this.ctx.sampleRate*2;this.nbuf=this.ctx.createBuffer(1,n,this.ctx.sampleRate);const d=this.nbuf.getChannelData(0);for(let i=0;i<n;i++)d[i]=Math.random()*2-1}
     if(this.ctx.state==='suspended')this.ctx.resume();return true}catch(e){return false}},
   tone(f,t,d,type,vol,f2){const o=this.ctx.createOscillator(),g=this.ctx.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+d);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(this.master);o.start(t);o.stop(t+d+.02)},
   noise(t,d,vol,type,freq){const s=this.ctx.createBufferSource(),f=this.ctx.createBiquadFilter(),g=this.ctx.createGain();s.buffer=this.nbuf;f.type=type;f.frequency.value=freq;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+d);s.connect(f);f.connect(g);g.connect(this.master);s.start(t,Math.random());s.stop(t+d+.05)},
-  play(song){this.stop();if(!this.ctx)return;this.song=song;this.step=0;this.next=this.ctx.currentTime+.15;this.live=true;this.timer=setInterval(()=>this.tick(),25)},
-  tick(){const s=this.song,spb=60/s.bpm/2,c=this.ctx;
-    while(this.next<c.currentTime+.12){const n=s.lead[this.step%s.lead.length];if(n!=null)this.tone(mtof(s.root+n),this.next,spb*.9,s.wave,s.wave==='square'?.18:.35);
-      if(this.step%8===0)this.tone(mtof(s.root-12+s.bass[(this.step/8|0)%s.bass.length]),this.next,spb*7,'triangle',.45);
-      if(this.step%4===2)this.noise(this.next,.05,.08,'highpass',6000);
-      this.next+=spb;this.step++}},
-  stop(){clearInterval(this.timer);this.timer=0;this.live=false}};
+  start(){if(this.init())this.live=true},
+  stop(){this.live=false;if(this.ctx)this.ctx.suspend()}};
 function sfx(kind){if(!Chip.live)return;const c=Chip.ctx,t=c.currentTime;
   if(kind==='boom'){Chip.noise(t,.9,.9,'lowpass',700);Chip.tone(90,t,.4,'sine',.6,40)}
   else if(kind==='thunder'){Chip.noise(t,2.4,1,'lowpass',260);Chip.noise(t+.15,1.6,.6,'lowpass',500)}
@@ -158,7 +146,6 @@ const MODS=[];
 
 function newStar(any){return{x:rnd(-1.6,1.6),y:rnd(-1.1,1.1),z:any?rnd(.05,1.05):1,h:rnd(195,260)}}
 MODS.push({id:'warp',name:'Warp Field',key:'space',blurb:'Stars stream past as you cruise through deep space, leaving faint blue streaks.',
-  song:{bpm:96,root:57,scale:[0,3,5,7,10,12,15],wave:'square',rest:.35},
   init(c,W,H,o){c.fillStyle='#000';c.fillRect(0,0,W,H);const st=[];for(let i=0;i<Math.round(500*o.density);i++)st.push(newStar(true));return{st}},
   draw(c,s,W,H,dt){c.fillStyle='rgba(0,0,8,.35)';c.fillRect(0,0,W,H);const cx=W/2,cy=H/2,f=Math.min(W,H)*.6;
     for(const p of s.st){const px=cx+p.x/p.z*f,py=cy+p.y/p.z*f;p.z-=dt*.35;
@@ -172,7 +159,6 @@ const PAPER=['#f4efe6','#f7d9c4','#cfe3f0','#e3dcf5','#f3e8b5'];
 function newPlane(W,H,u,any){const d=rnd(.45,1);return{x:any?rnd(0,W):-60*u,by:rnd(H*.08,H*.85),d,v:(35+70*d)*u,ph:rnd(0,TAU),amp:rnd(10,40)*u,fr:rnd(.6,1.4),col:pick(PAPER)}}
 function shade(hex,k){const n=parseInt(hex.slice(1),16);const f=v=>Math.round(v*k);return`rgb(${f(n>>16)},${f(n>>8&255)},${f(n&255)})`}
 MODS.push({id:'fleet',name:'Paper Fleet',key:'sky',blurb:'Folded paper planes glide across a moonlit sky, bobbing on the night air.',
-  song:{bpm:84,root:60,scale:[0,2,4,7,9,12,14],wave:'triangle',rest:.4},
   init(c,W,H,o){const u=Math.min(W,H)/600,planes=[],clouds=[],stars=[];
     for(let i=0;i<Math.round(14*o.density);i++)planes.push(newPlane(W,H,u,true));
     for(let i=0;i<7;i++)clouds.push({x:rnd(0,W),y:rnd(0,H*.8),s:rnd(40,130)*u,v:rnd(4,12)*u});
@@ -193,7 +179,6 @@ MODS.push({id:'fleet',name:'Paper Fleet',key:'sky',blurb:'Folded paper planes gl
       c.restore()}}});
 
 MODS.push({id:'tank',name:'Night Aquarium',key:'reef',blurb:'A dim reef tank with swaying kelp, drifting bubbles and fish going about their rounds.',
-  song:{bpm:72,root:55,scale:[0,2,4,7,9,12],wave:'sine',rest:.45},
   init(c,W,H,o){const u=Math.min(W,H)/600,fish=[],kelp=[];
     for(let i=0;i<Math.round(12*o.density);i++){const dir=R()<.5?1:-1;fish.push({x:rnd(0,W),y:rnd(H*.1,H*.78),dir,v:rnd(30,80)*u,sz:rnd(12,30)*u,hue:[8,30,48,190,280,330][i%6]+rnd(-10,10),ph:rnd(0,TAU),stripe:R()<.5})}
     for(let i=0;i<9;i++)kelp.push({x:rnd(0,W),h:rnd(.25,.6)*H,ph:rnd(0,TAU),w:Math.max(2,rnd(4,8)*u)});
@@ -218,7 +203,6 @@ MODS.push({id:'tank',name:'Night Aquarium',key:'reef',blurb:'A dim reef tank wit
     s.bub=s.bub.filter(b=>{b.y-=(30+b.r/u*8)*u*dt;const x=b.x+Math.sin(t*3+b.ph)*4*u;c.beginPath();c.arc(x,b.y,b.r,0,TAU);c.stroke();return b.y>-10})}});
 
 MODS.push({id:'lava',name:'Lava Glass',key:'lamp',blurb:'Molten wax rises, splits and sinks in a slow, warm glass column.',
-  song:{bpm:70,root:50,scale:[0,3,5,6,7,10,12],wave:'triangle',rest:.4},
   init(c,W,H,o){const lw=Math.min(220,Math.max(40,Math.ceil(W/6))),lh=Math.max(1,Math.round(lw*H/W));const off=document.createElement('canvas');off.width=lw;off.height=lh;const ox=off.getContext('2d');
     const blobs=[];for(let i=0;i<Math.round(8*o.density);i++)blobs.push({bx:rnd(.15,.85),ph:rnd(0,TAU),sp:rnd(.08,.22),r:rnd(.07,.14)});
     return{off,ox,img:ox.createImageData(lw,lh),lw,lh,blobs}},
@@ -232,7 +216,6 @@ MODS.push({id:'lava',name:'Lava Glass',key:'lamp',blurb:'Molten wax rises, split
 const DIRS=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
 function newTrace(W,H,g){return{x:Math.round(rnd(0,W)/g)*g,y:Math.round(rnd(0,H)/g)*g,d:Math.floor(R()*8)&6,p:0,life:Math.floor(rnd(8,40)),hue:R()<.7?rnd(150,190):rnd(28,45),fresh:true}}
 MODS.push({id:'circuit',name:'Circuit Garden',key:'grid',blurb:'Glowing copper traces wander a dark board, branching and ending in solder pads.',
-  song:{bpm:128,root:57,scale:[0,3,7,10,12,15],wave:'square',rest:.2},
   init(c,W,H,o){c.fillStyle='#03080b';c.fillRect(0,0,W,H);const u=Math.min(W,H)/600,g=Math.max(8,16*u);const w=[];for(let i=0;i<Math.round(7*o.density);i++)w.push(newTrace(W,H,g));return{u,g,w}},
   draw(c,s,W,H,dt){const{u,g}=s;c.fillStyle='rgba(3,8,11,.03)';c.fillRect(0,0,W,H);c.lineCap='round';
     const pad=(x,y,h)=>{c.fillStyle=`hsl(${h},90%,62%)`;c.beginPath();c.arc(x,y,3.2*u+1,0,TAU);c.fill();c.fillStyle='#03080b';c.beginPath();c.arc(x,y,1.3*u+.5,0,TAU);c.fill()};
@@ -257,7 +240,6 @@ function buildCity(W,H,u){const off=document.createElement('canvas');off.width=W
   return{off,x,wins}}
 function paintWin(x,w){x.fillStyle=w.on?`hsl(${rnd(38,48)},90%,${rnd(62,75)}%)`:'#161a33';x.fillRect(w.x,w.y,w.w,w.h)}
 MODS.push({id:'city',name:'Skyline Rain',key:'city',blurb:'Rain over a sleeping city. Windows blink on and off, and now and then lightning splits the sky.',
-  song:{bpm:76,root:53,scale:[0,3,5,7,10,12],wave:'triangle',rest:.5},
   init(c,W,H,o){const u=Math.min(W,H)/600;const city=buildCity(W,H,u);const drops=[];for(let i=0;i<Math.round(320*o.density);i++)drops.push({x:rnd(0,W),y:rnd(0,H),l:rnd(8,20)*u,v:rnd(600,900)*u});return{u,city,drops,flash:0,bolt:null}},
   draw(c,s,W,H,dt){const u=s.u;
     if(R()<dt*4){const w=pick(s.city.wins);if(w){w.on=!w.on;paintWin(s.city.x,w)}}
@@ -270,7 +252,6 @@ MODS.push({id:'city',name:'Skyline Rain',key:'city',blurb:'Rain over a sleeping 
     for(const d of s.drops){d.y+=d.v*dt;d.x-=d.v*.15*dt;if(d.y>H){d.y=-d.l;d.x=rnd(0,W*1.15)}c.moveTo(d.x,d.y);c.lineTo(d.x+d.l*.15,d.y-d.l)}c.stroke()}});
 
 MODS.push({id:'fireworks',name:'Rooftop Fireworks',key:'night',blurb:'Shells climb, burst into colored sparks, and drift down in the dark.',
-  song:{bpm:120,root:60,scale:[0,4,7,9,12,16],wave:'square',rest:.3},
   init(c,W,H){c.fillStyle='#000';c.fillRect(0,0,W,H);return{u:Math.min(W,H)/600,rk:[],pt:[]}},
   draw(c,s,W,H,dt){const u=s.u,G=260*u;c.globalCompositeOperation='source-over';c.fillStyle='rgba(0,0,6,.2)';c.fillRect(0,0,W,H);
     if(R()<dt*1.3*opts.density)s.rk.push({x:rnd(W*.12,W*.88),y:H,vx:rnd(-30,30)*u,vy:-Math.sqrt(2*G*rnd(H*.45,H*.85)),h:rnd(0,360)});
@@ -285,7 +266,6 @@ MODS.push({id:'fireworks',name:'Rooftop Fireworks',key:'night',blurb:'Shells cli
 const YARN=['#e8574a','#f2a541','#5fb3a1','#7d6bd6','#e57fb0','#f4e1c1','#6fa8dc'];
 function newYarn(W,H,u,any){const r=rnd(18,34)*u;return{x:any?rnd(0,W*.7):-r*2,y:rnd(H*.15,H*.55),vx:rnd(60,120)*u,vy:0,r,r0:r,rot:0,col:pick(YARN),tr:[]}}
 MODS.push({id:'yarn',name:'Yarn Rally',key:'cozy',blurb:'Balls of yarn bounce across the floor, unspooling as they go until there is nothing left but string.',
-  song:{bpm:116,root:65,scale:[0,2,4,5,7,9,12],wave:'square',rest:.3},
   init(c,W,H,o){const u=Math.min(W,H)/600,b=[];for(let i=0;i<Math.max(1,Math.round(4*o.density));i++)b.push(newYarn(W,H,u,true));return{u,b,old:[],floor:H*.84}},
   draw(c,s,W,H,dt,t){const u=s.u,F=s.floor;
     c.fillStyle='#2a1730';c.fillRect(0,0,W,F);c.strokeStyle='rgba(255,200,150,.07)';c.lineWidth=Math.max(1,u*2);const sp=46*u;c.beginPath();
@@ -311,7 +291,6 @@ MODS.push({id:'yarn',name:'Yarn Rally',key:'cozy',blurb:'Balls of yarn bounce ac
 const UMB=['#d94141','#2f6fd6','#f2c94c','#3fa66b','#9b51e0','#f2994a','#eb5797','#f4f1ea'];
 function newUmb(W,H,u,any){const sz=rnd(24,50)*u;return{x:any?rnd(0,W):-sz*2.5,y:rnd(H*.12,H*.8),sz,ph:rnd(0,TAU),c1:pick(UMB),c2:pick(UMB),flip:0,inv:false}}
 MODS.push({id:'umbrella',name:'Storm Umbrellas',key:'wind',blurb:'Runaway umbrellas tumble through a rainy night. When a gust hits, a few of them flip inside out.',
-  song:{bpm:100,root:58,scale:[0,2,3,5,7,10,12],wave:'triangle',rest:.35},
   init(c,W,H,o){const u=Math.min(W,H)/600,us=[],drops=[];for(let i=0;i<Math.round(9*o.density);i++)us.push(newUmb(W,H,u,true));for(let i=0;i<Math.round(240*o.density);i++)drops.push({x:rnd(0,W),y:rnd(0,H),l:rnd(8,18)*u,v:rnd(500,800)*u});return{u,us,drops,gust:0}},
   draw(c,s,W,H,dt,t){const u=s.u;const g=c.createLinearGradient(0,0,0,H);g.addColorStop(0,'#121828');g.addColorStop(1,'#2e3854');c.fillStyle=g;c.fillRect(0,0,W,H);
     if(s.gust<.05&&R()<dt*.07){s.gust=1;sfx('whoosh');for(const m of s.us)m.inv=R()<.45}
@@ -337,7 +316,6 @@ const MUG=['#ece6da','#d65a4a','#4a7fd6','#f2c14e','#5aa36a','#3a3a3a','#c77dd6'
 function rrect(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.lineTo(x+w-r,y);c.quadraticCurveTo(x+w,y,x+w,y+r);c.lineTo(x+w,y+h-r);c.quadraticCurveTo(x+w,y+h,x+w-r,y+h);c.lineTo(x+r,y+h);c.quadraticCurveTo(x,y+h,x,y+h-r);c.lineTo(x,y+r);c.quadraticCurveTo(x,y,x+r,y);c.closePath()}
 function lum(hex){const n=parseInt(hex.slice(1),16);return((n>>16)*.3+(n>>8&255)*.59+(n&255)*.11)/255}
 MODS.push({id:'mugs',name:'Mug Parade',key:'march',blurb:'Steaming coffee mugs march in rows along the kitchen counter. Every so often one of them hops.',
-  song:{bpm:132,root:60,scale:[0,2,4,5,7,9,12],wave:'square',rest:.25},
   init(c,W,H,o){const u=Math.min(W,H)/600;const rows=[0,1,2].map(r=>({r,y:H*(.63+r*.13),sc:.75+r*.2,v:(38+r*14)*u,next:0,mugs:[]}));
     for(const row of rows){let x=-40*u;while(x<W){row.mugs.push(this.mk(x,row,u));x+=rnd(70,150)*u*row.sc/o.density}}return{u,rows}},
   mk(x,row,u){return{x,sz:rnd(30,40)*u*row.sc,col:pick(MUG),stripe:R()<.4,sc2:pick(MUG),hop:0,ph:rnd(0,TAU)}},
@@ -371,7 +349,6 @@ MODS.push({id:'mugs',name:'Mug Parade',key:'march',blurb:'Steaming coffee mugs m
         c.restore()}}}});
 
 MODS.push({id:'marquee',name:'Message Board',key:'text',blurb:'Your own message drifts around the screen, slowly shifting color. Set the text in Settings.',
-  song:{bpm:110,root:62,scale:[0,2,4,7,9,12],wave:'square',rest:.3},
   init(c,W,H){c.fillStyle='#000';c.fillRect(0,0,W,H);const u=Math.min(W,H)/600;return{x:W*.2,y:H*.4,vx:110*u,vy:80*u}},
   draw(c,s,W,H,dt,t){c.fillStyle='rgba(0,0,0,.2)';c.fillRect(0,0,W,H);const fs=Math.max(10,Math.round(Math.min(W/12,H*.11)));c.font=`700 ${fs}px Silkscreen, "Courier New", monospace`;c.textBaseline='top';
     const txt=opts.msg||' ';const tw=c.measureText(txt).width;s.x+=s.vx*dt;s.y+=s.vy*dt;
@@ -379,7 +356,6 @@ MODS.push({id:'marquee',name:'Message Board',key:'text',blurb:'Your own message 
     const h=(t*30)%360;c.fillStyle=`hsl(${(h+180)%360},70%,25%)`;c.fillText(txt,s.x+Math.max(1,fs*.06),s.y+Math.max(1,fs*.06));c.fillStyle=`hsl(${h},90%,65%)`;c.fillText(txt,s.x,s.y)}});
 
 MODS.push({id:'clock',name:'Drift Clock',key:'time',blurb:'A quiet analog clock floats around the screen so nothing burns in. Shows your local time.',
-  song:{bpm:60,root:60,scale:[0,4,7,11,12],wave:'sine',rest:.6},
   init(c,W,H){const u=Math.min(W,H)/600;return{u,x:W*.3,y:H*.4,vx:40*u,vy:28*u}},
   draw(c,s,W,H,dt){const u=s.u,Rr=Math.min(W,H)*.15;c.fillStyle='#04050a';c.fillRect(0,0,W,H);s.x+=s.vx*dt;s.y+=s.vy*dt;
     if(s.x<Rr||s.x>W-Rr)s.vx*=-1;if(s.y<Rr||s.y>H-Rr*1.6)s.vy*=-1;s.x=Math.min(Math.max(s.x,Rr),W-Rr);s.y=Math.min(Math.max(s.y,Rr),H-Rr*1.6);
@@ -405,8 +381,6 @@ function hills(c,W,H,base,amp,freq,col,seed){c.fillStyle=col;c.beginPath();c.mov
 function hsv(h,s,v,o){h=((h%1)+1)%1*6;const i=Math.floor(h)%6,f=h-Math.floor(h),p=v*(1-s),q=v*(1-s*f),r=v*(1-s*(1-f));const m=i===0?[v,r,p]:i===1?[q,v,p]:i===2?[p,v,r]:i===3?[p,q,v]:i===4?[r,p,v]:[v,p,q];o[0]=m[0]*255;o[1]=m[1]*255;o[2]=m[2]*255}
 function px(c,W,H,s,fn,maxw){let P=s._pc;if(!P){const w=Math.min(maxw||150,Math.max(40,Math.ceil(W/4))),h=Math.max(1,Math.round(w*H/W)),cv=document.createElement('canvas');cv.width=w;cv.height=h;const x=cv.getContext('2d');P=s._pc={cv,x,img:x.createImageData(w,h),w,h,o:[0,0,0]}}
   const d=P.img.data,o=P.o;let i=0;for(let y=0;y<P.h;y++)for(let x=0;x<P.w;x++){fn(x/P.w,y/P.h,x,y,o);d[i++]=o[0];d[i++]=o[1];d[i++]=o[2];d[i++]=255}P.x.putImageData(P.img,0,0);c.imageSmoothingEnabled=true;c.drawImage(P.cv,0,0,W,H)}
-const SCALES=[[0,2,4,7,9,12],[0,3,5,7,10,12],[0,2,3,5,7,8,10,12],[0,2,4,5,7,9,11,12],[0,4,7,11,12,14]];
-function autoSong(id){const h=hashStr(id);return{bpm:70+h%60,root:52+h%12,scale:SCALES[h%SCALES.length],wave:['square','triangle','sine'][(h>>3)%3],rest:.25+(h%4)*.08}}
 
 /* ===== Pack A: Sky & Nature ===== */
 D(0,{id:'aurora',name:'Aurora Veil',key:'polar',blurb:'Green and violet curtains of light ripple over snowy hills.',
@@ -1144,7 +1118,6 @@ const CATS=['Sky & Nature','Shapes & Patterns','Characters','Machines & Space','
 const CAT0={warp:3,fleet:0,tank:0,lava:4,circuit:1,city:0,fireworks:0,yarn:2,umbrella:2,mugs:2,marquee:3,clock:4};
 MODS.forEach(m=>{if(m.cat==null)m.cat=CAT0[m.id]??4});
 MODS.sort((a,b)=>a.cat-b.cat);
-MODS.forEach(m=>{m.tune=makeSong(m.id,m.song||autoSong(m.id))});
 
 /* ---------- Runner (with optional 320-line 6-level ordered dither) ---------- */
 /* 8x8 ordered dither to 16 steps per channel (4096 colors): even steps, so dark skies stay smooth instead of checkered. */
@@ -1204,7 +1177,7 @@ const idle=bindSel('idle','0'),hot=bindSel('hot','tr');
 function bindChk(id,def,fn){const el=$(id);const v=store.get('lo.'+id);el.checked=v===null?def:v==='1';const apply=()=>{store.set('lo.'+id,el.checked?'1':'0');fn&&fn(el.checked);status()};el.addEventListener('change',apply);fn&&fn(el.checked);return el}
 const pixel=bindChk('pixel',true,v=>{opts.pixel=v;if(!preview.raf&&preview.mod)preview.start(reduced?90:0)});
 const scan=bindChk('scan',true,v=>{$('pscreen').classList.toggle('scan',v);$('saver').classList.toggle('scan',v)});
-const sound=bindChk('sound',true,v=>{if(!v)Chip.stop();else if(running&&Chip.init())Chip.play(full.mod.tune)});
+const sound=bindChk('sound',true,v=>{if(!v)Chip.stop();else if(running)Chip.start()});
 const rot=bindChk('rotate',false);
 /* Installed on Linux, the idle time belongs to the computer: a small watcher starts the saver even when this window is closed. */
 const sys=window.lightsOutHost&&window.lightsOutHost.settings?window.lightsOutHost:null;
@@ -1213,9 +1186,22 @@ if(sys){const c=sys.settings();
   idle.value=String(c.wait);idle.addEventListener('change',()=>sys.set('wait',+idle.value));
   hot.value='none';$('hotField').hidden=true;
   document.querySelectorAll('[data-linux]').forEach(e=>{e.hidden=false});
-  const upd=$('upd');sys.checkUpdate().then(v=>{if(v){upd.textContent='Update to '+v;upd.hidden=false}});
-  upd.addEventListener('click',async()=>{upd.disabled=true;const was=upd.textContent;upd.textContent='Updating…';const err=await sys.update();if(err){upd.disabled=false;upd.textContent=was;$('st1').textContent=err}});
   for(const k of['lock','safe']){$(k).checked=!!c[k];$(k).addEventListener('change',()=>sys.set(k,$(k).checked?1:0))}}
+/* Updates: the page only has the button; the program around it checks, downloads and installs. */
+const upd=$('upd'),winHost=!sys&&window.chrome&&window.chrome.webview;let newVer='',asked=false;
+function updButton(){upd.textContent=newVer?'Update to '+newVer:'Check for updates';upd.disabled=false}
+/* v: a newer version, '' when this is the latest, null when the check did not work */
+function checked(v){newVer=v||'';updButton();if(asked&&!v)$('st1').textContent=v===''?'You have the latest version.':'Could not check for updates. Are you online?';asked=false}
+function updateFailed(why){updButton();$('st1').textContent=why}
+function gotVersion(v){$('ver').textContent=' '+v}
+if(sys){gotVersion(sys.settings().version);sys.checkUpdate().then(checked)}
+else if(winHost)winHost.addEventListener('message',e=>{const m=/^(version|update|latest|offline|update-failed):(.*)$/.exec(String(e.data));if(!m)return;
+  if(m[1]==='version')gotVersion(m[2]);else if(m[1]==='update-failed')updateFailed(m[2]);else checked(m[1]==='offline'?null:m[2])});
+if(sys||winHost){upd.hidden=false;updButton()}
+upd.addEventListener('click',async()=>{upd.disabled=true;
+  if(!newVer){asked=true;upd.textContent='Checking…';if(winHost)winHost.postMessage('check');else checked(await sys.checkUpdate());return}
+  upd.textContent='Updating…';
+  if(winHost)winHost.postMessage('update');else{const why=await sys.update();if(why)updateFailed(why)}});
 
 function status(){$('st1').textContent=`${MODS.length} screen savers · ${cur?cur.name:''}`;
   $('st2').textContent=(window.lightsOutHost?'':'Corner: '+hot.options[hot.selectedIndex].text+' · ')+'Idle: '+idle.options[idle.selectedIndex].text;
@@ -1228,11 +1214,11 @@ const host=(window.chrome&&window.chrome.webview)||window.lightsOutHost,qs=locat
 const desktopSaver=!!host&&/[?&]mode=saver/.test(qs),muted=/[?&]mute=1/.test(qs);
 function startSaver(fromClick){if(running)return;running=true;startedAt=performance.now();origin=null;
   preview.stop();saver.hidden=false;
-  if(sound.checked&&!muted&&Chip.init())Chip.play(cur.tune);
+  if(sound.checked&&!muted)Chip.start();
   if(fromClick&&!desktopSaver&&saver.requestFullscreen){saver.requestFullscreen().catch(()=>{})}
   try{if(navigator.wakeLock)navigator.wakeLock.request('screen').then(w=>{wake=w}).catch(()=>{})}catch(e){}
   full.set(cur);full.start(0);
-  if(rot.checked)rotTimer=setInterval(()=>{const others=MODS.filter(m=>m!==full.mod);const n=pick(others);full.set(n);if(Chip.live)Chip.play(n.tune)},120000)}
+  if(rot.checked)rotTimer=setInterval(()=>{const others=MODS.filter(m=>m!==full.mod);const n=pick(others);full.set(n)},120000)}
 function stopSaver(){if(!running)return;if(desktopSaver){Chip.stop();host.postMessage('exit');return}running=false;full.stop();Chip.stop();clearInterval(rotTimer);saver.hidden=true;
   if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
   if(wake){wake.release().catch(()=>{});wake=null}

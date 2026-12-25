@@ -162,7 +162,7 @@ ipcMain.on('host-message', (e, msg) => {
   if (msg === 'exit') endSaver();
   else if (msg === 'start') startSaver();
 });
-ipcMain.on('get-settings', e => { e.returnValue = loadCfg(); });
+ipcMain.on('get-settings', e => { e.returnValue = { ...loadCfg(), version: app.getVersion() }; });
 ipcMain.on('set-setting', (e, key, value) => {
   const cfg = loadCfg();
   if (!(key in cfg) || !Number.isInteger(value) || value < 0 || value > 1440) return;
@@ -178,15 +178,17 @@ const newer = (a, b) => {
   return false;
 };
 let latest = null;
+// Answers with the newer version, '' when this is the latest, or null when the check did not work.
 ipcMain.handle('check-update', async () => {
   try {
-    if (!app.isPackaged) return null;
     const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { signal: AbortSignal.timeout(15000) });
     if (!res.ok) return null;
     const rel = await res.json();
     const version = String(rel.tag_name || '').replace(/^v/, '');
     const file = (rel.assets || []).find(a => /^lights-out_[\d.]+_amd64\.deb$/.test(a.name));
-    if (!/^\d+\.\d+\.\d+$/.test(version) || !newer(version, app.getVersion()) || !file || !/^sha256:[0-9a-f]{64}$/.test(file.digest || '')) return null;
+    if (!/^\d+\.\d+\.\d+$/.test(version)) return null;
+    if (!newer(version, app.getVersion())) return '';
+    if (!file || !/^sha256:[0-9a-f]{64}$/.test(file.digest || '')) return null;
     latest = { url: file.browser_download_url, sha: file.digest.slice(7), version };
     return version;
   } catch (e) { return null; } // offline: try again next time

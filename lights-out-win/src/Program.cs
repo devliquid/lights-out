@@ -3,17 +3,27 @@
 // and as a Windows screensaver when renamed to .scr (/s run, /c settings, /p preview).
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Net;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 static class Program
 {
     public static readonly string Root = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LightsOut");
+
+    // Each version has its own page folder, so an older copy that is still open cannot hold on to the page of a newer one.
+    public static readonly string PageDir = Path.Combine(Root, "app-" + Updater.Mine.ToString(3));
 
     static readonly string[] Payload = {
         "index.html",
@@ -41,6 +51,8 @@ static class Program
                 mode = "preview";
             }
         }
+
+        if (mode == "config") Updater.CleanUp();
 
         try { Extract(); }
         catch (Exception ex)
@@ -71,11 +83,11 @@ static class Program
     static void Extract()
     {
         Directory.CreateDirectory(Path.Combine(Root, "bin"));
-        Directory.CreateDirectory(Path.Combine(Root, "app"));
+        Directory.CreateDirectory(PageDir);
         Assembly me = Assembly.GetExecutingAssembly();
         foreach (string name in Payload)
         {
-            string dest = Path.Combine(Root, name == "index.html" ? "app" : "bin", name);
+            string dest = Path.Combine(name == "index.html" ? PageDir : Path.Combine(Root, "bin"), name);
             using (Stream src = me.GetManifestResourceStream(name))
             {
                 if (src == null) throw new Exception("missing resource " + name);
@@ -114,6 +126,112 @@ static class Program
     }
 }
 
+// Looks for a newer release on GitHub and swaps the new file in. A running program cannot be
+// overwritten but it can be renamed, so the old file steps aside until the next start.
+static class Updater
+{
+    const string Latest = "https://api.github.com/repos/devliquid/lights-out/releases/latest";
+    static string url, sha, version;
+
+    static WebClient Client()
+    {
+        ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; // TLS 1.2
+        WebClient c = new WebClient();
+        c.Headers[HttpRequestHeader.UserAgent] = "LightsOut";
+        return c;
+    }
+
+    static string Self { get { return Application.ExecutablePath; } }
+
+    public static Version Mine { get { return Assembly.GetExecutingAssembly().GetName().Version; } }
+
+    // Returns the newer version, "" when this is the latest, or null when the check did not work (offline, for example).
+    public static string Check()
+    {
+        try
+        {
+            string json;
+            using (WebClient c = Client()) json = Encoding.UTF8.GetString(c.DownloadData(Latest));
+            var rel = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(json);
+            string v = ((string)rel["tag_name"]).TrimStart('v');
+            if (!Regex.IsMatch(v, @"^\d+\.\d+\.\d+$")) return null;
+            if (new Version(v + ".0") <= Mine) return "";
+            foreach (Dictionary<string, object> a in (object[])rel["assets"])
+            {
+                string digest = a.ContainsKey("digest") ? a["digest"] as string : null;
+                if ((string)a["name"] != "LightsOut.exe" || digest == null || !Regex.IsMatch(digest, "^sha256:[0-9a-f]{64}$")) continue;
+                url = (string)a["browser_download_url"];
+                sha = digest.Substring(7);
+                version = v;
+                return v;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    // Returns null when the new version has been started, or the reason it did not work.
+    public static string Install()
+    {
+        if (url == null) return "No update found.";
+        try
+        {
+            byte[] data;
+            using (WebClient c = Client()) data = c.DownloadData(url);
+            using (SHA256 h = SHA256.Create())
+                if (BitConverter.ToString(h.ComputeHash(data)).Replace("-", "").ToLowerInvariant() != sha)
+                    return "The download was damaged. Please try again.";
+
+            // LightsOut.exe and LightsOut.scr are the same program: also update the one Windows uses as screensaver.
+            Swap(Self, data);
+            string scr = InstalledSaver();
+            if (scr != null) try { Swap(scr, data); } catch { }
+
+            ProcessStartInfo p = new ProcessStartInfo(Self);
+            p.UseShellExecute = false; // a .scr opened through the shell would start the screensaver
+            Process.Start(p);
+            return null;
+        }
+        catch (UnauthorizedAccessException) { return "Windows does not allow changes in this folder."; }
+        catch (Exception ex) { return "The update did not work: " + ex.Message; }
+    }
+
+    static void Swap(string file, byte[] data)
+    {
+        string fresh = file + ".new", old = file + ".old";
+        File.WriteAllBytes(fresh, data);
+        try
+        {
+            if (File.Exists(old)) File.Delete(old);
+            File.Move(file, old);
+            try { File.Move(fresh, file); }
+            catch { File.Move(old, file); throw; }
+        }
+        catch { try { File.Delete(fresh); } catch { } throw; }
+    }
+
+    static string InstalledSaver()
+    {
+        try
+        {
+            string p = Registry.GetValue(@"HKEY_CURRENT_USER\Control Panel\Desktop", "SCRNSAVE.EXE", null) as string;
+            if (string.IsNullOrEmpty(p) || !File.Exists(p)) return null;
+            string full = Path.GetFullPath(p); // also turns an 8.3 name into the long one
+            if (string.Equals(full, Self, StringComparison.OrdinalIgnoreCase)) return null;
+            return FileVersionInfo.GetVersionInfo(full).ProductName == "Lights Out" // versions before 1.2 had no product name
+                || Path.GetFileName(full).Equals("LightsOut.scr", StringComparison.OrdinalIgnoreCase) ? full : null;
+        }
+        catch { return null; }
+    }
+
+    // The previous version may still be closing, so failing to delete it is fine: next time then.
+    public static void CleanUp()
+    {
+        foreach (string f in new string[] { Self, InstalledSaver() })
+            if (f != null) try { File.Delete(f + ".old"); } catch { }
+    }
+}
+
 class HostForm : Form
 {
     static Task<Microsoft.Web.WebView2.Core.CoreWebView2Environment> envTask;
@@ -136,7 +254,7 @@ class HostForm : Form
 
     public HostForm(bool saver, Rectangle bounds, bool mute) : this(saver, bounds, mute, false, IntPtr.Zero) { }
     readonly Microsoft.Web.WebView2.WinForms.WebView2 wv;
-    readonly Timer guard = new Timer();
+    readonly System.Windows.Forms.Timer guard = new System.Windows.Forms.Timer();
     readonly DateTime opened = DateTime.Now;
     Point? mouseStart;
     Rectangle restore;
@@ -229,7 +347,7 @@ class HostForm : Form
             }
             await wv.EnsureCoreWebView2Async(await envTask);
             var cw = wv.CoreWebView2;
-            cw.SetVirtualHostNameToFolderMapping("lightsout.local", Path.Combine(Program.Root, "app"),
+            cw.SetVirtualHostNameToFolderMapping("lightsout.local", Program.PageDir,
                 Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.Allow);
             cw.Settings.AreDefaultContextMenusEnabled = false;
             cw.Settings.AreDevToolsEnabled = false;
@@ -237,7 +355,10 @@ class HostForm : Form
             cw.Settings.IsZoomControlEnabled = false;
             cw.WebMessageReceived += delegate(object s, Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs e)
             {
-                if (e.TryGetWebMessageAsString() == "exit" && !preview) Application.Exit();
+                string msg = e.TryGetWebMessageAsString();
+                if (msg == "exit" && !preview) Application.Exit();
+                else if (msg == "update" && !saver) InstallUpdate();
+                else if (msg == "check" && !saver) CheckForUpdate();
             };
             cw.ContainsFullScreenElementChanged += delegate { SetFull(cw.ContainsFullScreenElement); };
             cw.NewWindowRequested += delegate(object s, Microsoft.Web.WebView2.Core.CoreWebView2NewWindowRequestedEventArgs e)
@@ -248,8 +369,13 @@ class HostForm : Form
             cw.NavigationCompleted += delegate(object s, Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs e)
             {
                 if (!e.IsSuccess && saver) { Log("navigation failed: " + e.WebErrorStatus); Application.Exit(); }
+                else if (e.IsSuccess && !saver)
+                {
+                    cw.PostWebMessageAsString("version:" + Updater.Mine.ToString(3));
+                    CheckForUpdate();
+                }
             };
-            string q = saver ? "?mode=saver" + (mute ? "&mute=1" : "") + (preview ? "&preview=1" : "") : "";
+            string q = "?v=" + Updater.Mine.ToString(3) + (saver ? "&mode=saver" + (mute ? "&mute=1" : "") + (preview ? "&preview=1" : "") : ""); // v: no stale cached page after an update
             cw.Navigate("https://lightsout.local/index.html" + q);
             if (!preview) wv.Focus();
         }
@@ -260,6 +386,20 @@ class HostForm : Form
             MessageBox.Show("Lights Out needs the Microsoft Edge WebView2 Runtime, which is built into Windows 11.\n\n" + ex.Message, "Lights Out");
             Close();
         }
+    }
+
+    async void CheckForUpdate()
+    {
+        string v = await Task.Run(() => Updater.Check());
+        if (!IsDisposed) wv.CoreWebView2.PostWebMessageAsString(v == null ? "offline:" : v == "" ? "latest:" : "update:" + v);
+    }
+
+    async void InstallUpdate()
+    {
+        string why = await Task.Run(() => Updater.Install());
+        if (why == null) { Application.Exit(); return; }
+        Log("update failed: " + why);
+        if (!IsDisposed) wv.CoreWebView2.PostWebMessageAsString("update-failed:" + why);
     }
 
     // In the control panel, the page's Start button asks for fullscreen; mirror that on the window.

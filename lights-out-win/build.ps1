@@ -1,10 +1,11 @@
 # Builds dist\LightsOut.exe and dist\LightsOut.scr from ..\lights-out-gallery.html
 # Needs only what ships with Windows (.NET Framework 4.x C# compiler) plus the WebView2 SDK package,
 # which this script downloads once from nuget.org into build\pkg.
+param([string]$Version, [string]$OutDir)  # both optional: another version number or folder, for testing the updater
 $ErrorActionPreference = 'Stop'
 $here  = Split-Path -Parent $MyInvocation.MyCommand.Path
 $build = Join-Path $here 'build'
-$dist  = Join-Path $here 'dist'
+$dist  = if ($OutDir) { $OutDir } else { Join-Path $here 'dist' }
 $pkg   = Join-Path $build 'pkg'
 $ver   = '1.0.2903.40'
 New-Item -ItemType Directory -Force $build, $dist | Out-Null
@@ -71,17 +72,26 @@ for ($i = 0; $i -lt $pngs.Count; $i++) {
 foreach ($p in $pngs) { $w.Write($p) }
 $w.Flush(); [IO.File]::WriteAllBytes((Join-Path $build 'lightsout.ico'), $ico.ToArray())
 
-# 5. Compile
+# 5. Compile (the version number is kept in one place for both systems: lights-out-linux\package.json)
+if (-not $Version) { $Version = (Get-Content -Raw (Join-Path $here '..\lights-out-linux\package.json') | ConvertFrom-Json).version }
+$info = Join-Path $build 'AssemblyInfo.cs'
+@"
+using System.Reflection;
+[assembly: AssemblyTitle("Lights Out")]
+[assembly: AssemblyProduct("Lights Out")]
+[assembly: AssemblyVersion("$Version.0")]
+[assembly: AssemblyFileVersion("$Version.0")]
+"@ | Set-Content -Encoding UTF8 $info
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $exe = Join-Path $dist 'LightsOut.exe'
 & $csc /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" `
     "/win32icon:$(Join-Path $build 'lightsout.ico')" "/win32manifest:$(Join-Path $here 'src\app.manifest')" `
-    "/r:$core" "/r:$winforms" /r:System.Windows.Forms.dll /r:System.Drawing.dll `
+    "/r:$core" "/r:$winforms" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll `
     "/resource:$(Join-Path $build 'index.html'),index.html" `
     "/resource:$core,Microsoft.Web.WebView2.Core.dll" `
     "/resource:$winforms,Microsoft.Web.WebView2.WinForms.dll" `
     "/resource:$loader,WebView2Loader.dll" `
-    (Join-Path $here 'src\Program.cs')
+    (Join-Path $here 'src\Program.cs') $info
 if ($LASTEXITCODE -ne 0) { throw "Compile failed" }
 Copy-Item $exe (Join-Path $dist 'LightsOut.scr') -Force
 Get-Item $exe, (Join-Path $dist 'LightsOut.scr') | Select-Object Name, Length
