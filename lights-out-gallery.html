@@ -40,7 +40,7 @@ legend{padding:0 4px}
 .stand{width:38%;max-width:180px;height:14px;background:var(--beige);border:2px solid;border-color:#f3eddc #8d8672 #8d8672 #f3eddc;border-top:0;margin-top:-12px;border-radius:0 0 8px 8px}
 .screen{position:relative;aspect-ratio:4/3;max-width:100%;background:#000;border-radius:8px/12px;overflow:hidden;box-shadow:inset 0 0 0 3px #3a3830}
 .screen canvas,#saver canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
-.scan::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(rgba(0,0,0,.28) 0 1px,transparent 1px 3px),radial-gradient(ellipse at center,transparent 60%,rgba(0,0,0,.45));}
+.scan::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(rgba(0,0,0,.24) 0 var(--ln,1px),transparent var(--ln,1px) var(--px,3px)),radial-gradient(ellipse at center,transparent 60%,rgba(0,0,0,.45));}
 .meta{width:min(100%,520px)}
 .meta h2{font-family:var(--f-display);font-weight:400;font-size:17px;margin:0 0 2px}
 .meta p{margin:0;max-width:65ch}
@@ -51,10 +51,14 @@ legend{padding:0 4px}
 input[type=range]{width:100%;accent-color:var(--sel)}
 input[type=text],select{font:inherit;color:var(--ink);background:#fff;padding:3px 5px;min-width:0;border-radius:0}
 .checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px 20px}
-.check{display:flex;align-items:center;gap:6px}
+[data-linux][hidden],.field[hidden]{display:none}
+.check:not([hidden]){display:flex;align-items:center;gap:6px}
 .check input{accent-color:var(--sel);width:14px;height:14px;margin:0}
 input:focus-visible,select:focus-visible{outline:1px dotted var(--ink);outline-offset:2px}
 .btnrow{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:10px}
+.about{padding:0 14px 8px;color:#3b3934}
+.about a{color:var(--sel)}
+#upd[hidden]{display:none}
 .btnrow .hint{margin-right:auto;color:#3b3934}
 .btn{font:inherit;background:var(--face);color:var(--ink);padding:5px 18px;min-width:88px;cursor:pointer;border-radius:0}
 .btn:active{border-color:var(--dk) var(--hi) var(--hi) var(--dk);box-shadow:inset 1px 1px var(--lo)}
@@ -87,23 +91,27 @@ kbd{font-family:inherit;font-size:11px;padding:0 4px;background:var(--face)}
           <div class="field"><label for="density">Density <output id="densityOut"></output></label><input id="density" type="range" min="0.25" max="2" step="0.05" value="1"></div>
           <div class="field"><label for="msg">Message Board text</label><input class="in" id="msg" type="text" maxlength="40" value="Gone for coffee"></div>
           <div class="field"><label for="idle">Start when idle</label>
-            <select class="in" id="idle"><option value="0">Never</option><option value="1">After 1 minute</option><option value="3">After 3 minutes</option><option value="5">After 5 minutes</option><option value="10">After 10 minutes</option></select></div>
-          <div class="field"><label for="hot">Sleep-now corner</label>
+            <select class="in" id="idle"><option value="0">Never</option><option value="1">After 1 minute</option><option value="3">After 3 minutes</option><option value="5">After 5 minutes</option><option value="10">After 10 minutes</option><option value="15">After 15 minutes</option><option value="30">After 30 minutes</option></select></div>
+          <div class="field" id="hotField"><label for="hot">Sleep-now corner</label>
             <select class="in" id="hot"><option value="none">None</option><option value="tl">Top left</option><option value="tr">Top right</option><option value="bl">Bottom left</option><option value="br">Bottom right</option></select></div>
         </div>
         <div class="checks" style="margin-top:12px">
-          <label class="check"><input id="pixel" type="checkbox" checked> Retro pixels (256-color dither)</label>
+          <label class="check"><input id="pixel" type="checkbox" checked> Retro pixels (dithered color)</label>
           <label class="check"><input id="scan" type="checkbox" checked> CRT scanlines</label>
           <label class="check"><input id="sound" type="checkbox" checked> Music and sound effects</label>
           <label class="check"><input id="rotate" type="checkbox"> Rotate every 2 minutes</label>
+          <label class="check" data-linux hidden><input id="lock" type="checkbox"> Ask for my password afterwards</label>
+          <label class="check" data-linux hidden><input id="safe" type="checkbox"> Safe graphics, if the picture flickers (from next start)</label>
         </div>
       </fieldset>
 
       <div class="btnrow">
         <span class="hint">Any key, click or mouse nudge wakes the screen. <kbd>Esc</kbd> always works.</span>
+        <button class="btn out" id="upd" type="button" hidden></button>
         <button class="btn out primary" id="go" type="button">Start</button>
       </div>
     </div>
+    <div class="about">About: Lights Out · <a href="https://games.kb3dprints.com/app/lights-out/" target="_blank" rel="noopener">link</a> · More free apps, get them from our website</div>
     <div class="status"><span class="in" id="st1"></span><span class="in" id="st2"></span><span class="in" id="st3"></span></div>
   </div>
 </div>
@@ -1139,23 +1147,31 @@ MODS.sort((a,b)=>a.cat-b.cat);
 MODS.forEach(m=>{m.tune=makeSong(m.id,m.song||autoSong(m.id))});
 
 /* ---------- Runner (with optional 320-line 6-level ordered dither) ---------- */
-const BAYER=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v=>(v+.5)/16-.5);
-function dither(img){const d=img.data,w=img.width,h=img.height;
-  for(let y=0,i=0;y<h;y++){const row=(y&3)*4;for(let x=0;x<w;x++,i+=4){const t=BAYER[row+(x&3)];
-    for(let k=0;k<3;k++){let v=Math.round(d[i+k]/51+t);d[i+k]=(v<0?0:v>5?5:v)*51}}}}
+/* 8x8 ordered dither to 16 steps per channel (4096 colors): even steps, so dark skies stay smooth instead of checkered. */
+const BAYER=(()=>{const b=[];for(let y=0;y<8;y++)for(let x=0;x<8;x++){let v=0;for(let k=0;k<3;k++){const a=(x>>k)&1,c=(y>>k)&1;v|=((a^c)*2+c)<<(2*(2-k))}b.push((v+.5)/64-.5)}return b})();
+const DLUT=(()=>{const l=new Uint8Array(64*256);for(let b=0;b<64;b++)for(let v=0;v<256;v++)l[b<<8|v]=Math.min(15,Math.max(0,Math.round(v/17+BAYER[b])))*17;return l})();
+function dither(img){const w=img.width,h=img.height,d=new Uint32Array(img.data.buffer);
+  for(let y=0,i=0;y<h;y++){const row=(y&7)<<3;for(let x=0;x<w;x++,i++){const t=(row|x&7)<<8,v=d[i];
+    d[i]=0xff000000|DLUT[t|v>>>16&255]<<16|DLUT[t|v>>>8&255]<<8|DLUT[t|v&255]}}}
 class Runner{
-  constructor(cv){this.c=cv;this.d=cv.getContext('2d');this.buf=document.createElement('canvas');this.ctx=this.buf.getContext('2d',{willReadFrequently:true});this.out=document.createElement('canvas');this.octx=this.out.getContext('2d');this.raf=0}
+  constructor(cv){this.c=cv;this.d=cv.getContext('2d');this.out=document.createElement('canvas');this.octx=this.out.getContext('2d');this.raf=0}
   fit(){const r=this.c.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,2);const dw=Math.max(2,Math.round(r.width*dpr)),dh=Math.max(2,Math.round(r.height*dpr));let ch=false;
     if(dw!==this.c.width||dh!==this.c.height){this.c.width=dw;this.c.height=dh;ch=true}
-    const ih=opts.pixel?240:dh,iw=opts.pixel?Math.max(2,Math.round(240*dw/dh)):dw;
+    /* Reading pixels back needs a CPU canvas; full resolution is only fast on a GPU one, so each mode gets its own. */
+    if(this.pix!==opts.pixel){this.pix=opts.pixel;this.buf=document.createElement('canvas');this.ctx=this.buf.getContext('2d',{willReadFrequently:opts.pixel});ch=true}
+    /* Whole-number pixel size, about 270 lines tall, so every retro pixel is the same size and scanlines line up with them. */
+    const k=opts.pixel?Math.max(2,Math.round(dh/270)):1,iw=Math.ceil(dw/k),ih=Math.ceil(dh/k);
+    if(ch||k!==this.k){this.k=k;const p=this.c.parentNode.style;p.setProperty('--px',(opts.pixel?k:3)/dpr+'px');p.setProperty('--ln',1/dpr+'px')}
     if(iw!==this.buf.width||ih!==this.buf.height){this.buf.width=iw;this.buf.height=ih;this.out.width=iw;this.out.height=ih;ch=true}return ch}
   set(m){this.mod=m;this.reset()}
   reset(){this.fit();this.W=this.buf.width;this.H=this.buf.height;const c=this.ctx;c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.globalCompositeOperation='source-over';c.textAlign='start';c.textBaseline='alphabetic';c.setLineDash([]);c.shadowBlur=0;c.fillStyle='#000';c.fillRect(0,0,this.W,this.H);this.s=this.mod.init(c,this.W,this.H,opts);this.t=0}
   frame(dt){if(this.fit())this.reset();dt*=opts.speed;this.t+=dt;this.mod.draw(this.ctx,this.s,this.W,this.H,dt,this.t,opts);this.present()}
   present(){const d=this.d;d.imageSmoothingEnabled=!opts.pixel;
-    if(opts.pixel){const img=this.ctx.getImageData(0,0,this.W,this.H);dither(img);this.octx.putImageData(img,0,0);d.drawImage(this.out,0,0,this.c.width,this.c.height)}
+    if(opts.pixel){const img=this.ctx.getImageData(0,0,this.W,this.H);dither(img);this.octx.putImageData(img,0,0);d.drawImage(this.out,0,0,this.W*this.k,this.H*this.k)}
     else d.drawImage(this.buf,0,0)}
-  start(limit){this.stop();let last=performance.now(),n=0;const loop=now=>{const dt=Math.min(.05,(now-last)/1000);last=now;this.frame(dt);if(limit&&++n>=limit){this.raf=0;return}this.raf=requestAnimationFrame(loop)};this.raf=requestAnimationFrame(loop)}
+  start(limit){this.stop();let last=performance.now(),n=0;let cost=0,skip=false;const loop=now=>{/* a saver too heavy for every refresh runs at an even half rate instead of stuttering */
+    if(cost>11&&!skip){skip=true;this.raf=requestAnimationFrame(loop);return}skip=false;
+    const dt=Math.min(.05,(now-last)/1000);last=now;const t0=performance.now();this.frame(dt);cost+=(performance.now()-t0-cost)*.1;if(limit&&++n>=limit){this.raf=0;return}this.raf=requestAnimationFrame(loop)};this.raf=requestAnimationFrame(loop)}
   stop(){if(this.raf)cancelAnimationFrame(this.raf);this.raf=0}
 }
 
@@ -1190,10 +1206,20 @@ const pixel=bindChk('pixel',true,v=>{opts.pixel=v;if(!preview.raf&&preview.mod)p
 const scan=bindChk('scan',true,v=>{$('pscreen').classList.toggle('scan',v);$('saver').classList.toggle('scan',v)});
 const sound=bindChk('sound',true,v=>{if(!v)Chip.stop();else if(running&&Chip.init())Chip.play(full.mod.tune)});
 const rot=bindChk('rotate',false);
+/* Installed on Linux, the idle time belongs to the computer: a small watcher starts the saver even when this window is closed. */
+const sys=window.lightsOutHost&&window.lightsOutHost.settings?window.lightsOutHost:null;
+if(sys){const c=sys.settings();
+  if(![...idle.options].some(o=>o.value===String(c.wait)))idle.add(new Option('After '+c.wait+' minutes',c.wait));
+  idle.value=String(c.wait);idle.addEventListener('change',()=>sys.set('wait',+idle.value));
+  hot.value='none';$('hotField').hidden=true;
+  document.querySelectorAll('[data-linux]').forEach(e=>{e.hidden=false});
+  const upd=$('upd');sys.checkUpdate().then(v=>{if(v){upd.textContent='Update to '+v;upd.hidden=false}});
+  upd.addEventListener('click',async()=>{upd.disabled=true;const was=upd.textContent;upd.textContent='Updating…';const err=await sys.update();if(err){upd.disabled=false;upd.textContent=was;$('st1').textContent=err}});
+  for(const k of['lock','safe']){$(k).checked=!!c[k];$(k).addEventListener('change',()=>sys.set(k,$(k).checked?1:0))}}
 
 function status(){$('st1').textContent=`${MODS.length} screen savers · ${cur?cur.name:''}`;
-  $('st2').textContent='Corner: '+hot.options[hot.selectedIndex].text+' · Idle: '+idle.options[idle.selectedIndex].text;
-  $('st3').textContent=`Sound ${sound&&sound.checked?'on':'off'} · ${pixel&&pixel.checked?'320×240 dither':'Full resolution'}`}
+  $('st2').textContent=(window.lightsOutHost?'':'Corner: '+hot.options[hot.selectedIndex].text+' · ')+'Idle: '+idle.options[idle.selectedIndex].text;
+  $('st3').textContent=`Sound ${sound&&sound.checked?'on':'off'} · ${pixel&&pixel.checked?'Retro pixels':'Full resolution'}`}
 
 /* ---------- Full-screen saver ---------- */
 const saver=$('saver');let startedAt=0,origin=null,rotTimer=0,wake=null;
@@ -1211,7 +1237,7 @@ function stopSaver(){if(!running)return;if(desktopSaver){Chip.stop();host.postMe
   if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
   if(wake){wake.release().catch(()=>{});wake=null}
   lastActive=Date.now();cornerSince=0;select(cur)}
-$('go').addEventListener('click',()=>startSaver(true));
+$('go').addEventListener('click',()=>{if(sys)host.postMessage('start');else startSaver(true)});
 const grace=()=>performance.now()-startedAt>700;
 saver.addEventListener('pointermove',e=>{if(!grace())return;if(!origin){origin=[e.clientX,e.clientY];return}if(Math.hypot(e.clientX-origin[0],e.clientY-origin[1])>12)stopSaver()});
 saver.addEventListener('pointerdown',()=>{if(grace())stopSaver()});
@@ -1227,7 +1253,7 @@ window.addEventListener('pointermove',e=>{const k=hot.value;if(running||k==='non
 document.addEventListener('pointerleave',()=>{cornerSince=0});
 setInterval(()=>{if(running||document.visibilityState!=='visible')return;
   if(cornerSince&&Date.now()-cornerSince>700){cornerSince=0;startSaver(false);return}
-  const m=parseFloat(idle.value);if(m>0&&Date.now()-lastActive>m*60000)startSaver(false)},200);
+  const m=sys?0:parseFloat(idle.value);if(m>0&&Date.now()-lastActive>m*60000)startSaver(false)},200);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)preview.stop();else if(!running)preview.start(reduced?90:0)});
 
 select(cur);

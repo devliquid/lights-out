@@ -1,58 +1,46 @@
 # Lights Out
 
-83 original retro screensavers in one page, with a 90s-style control panel, chunky pixel dithering, CRT scanlines and chiptune sound. It runs in a browser, as a Windows screensaver (`.scr`), and on Linux as an AppImage.
+83 original retro screensavers in one page, with a 90s-style control panel, chunky pixel dithering, CRT scanlines and chiptune sound. It runs in a browser, as a Windows screensaver (`.scr`), and as an installable screensaver for Linux Mint, Ubuntu and Debian.
 
 | Path | What it is |
 | --- | --- |
 | `lights-out-gallery.html` | The whole thing: every screensaver, the control panel and the sound engine |
 | `lights-out-win/` | Windows host (C# + WebView2): one exe that works as an app and as a `.scr` |
-| `lights-out-linux/` | Linux host (Electron): AppImage and tarball, idle-timer daemon, desktop integration |
+| `lights-out-linux/` | Linux host (Electron), the idle watcher, and the `.deb` package |
 
 Prebuilt files are on the [Releases](../../releases) page.
 
 ## Linux
 
+For Linux Mint, Ubuntu and Debian (64-bit). Download `lights-out_<version>_amd64.deb`, double-click it and choose **Install**, or:
+
 ```sh
-chmod +x LightsOut-1.0.0-x86_64.AppImage
-./LightsOut-1.0.0-x86_64.AppImage              # control panel: pick a saver and set options
-./LightsOut-1.0.0-x86_64.AppImage --install    # add to the app menu and start the idle timer at login
+sudo apt install ./lights-out_1.1.0_amd64.deb
 ```
 
-`--install` copies the AppImage to `~/.local/bin/LightsOut.AppImage`. It also adds a menu entry and icon under `~/.local/share`, and an autostart entry in `~/.config/autostart` that runs the idle timer. `--uninstall` removes all of it. Your settings stay put.
+Then open **Lights Out Screensaver** from the desktop icon or the menu, pick a saver, and choose the time under **Start when idle** (5 minutes at first). From then on it starts by itself, also after a restart. It covers every monitor and holds off while a video plays or a program fills the screen.
 
-| Option | What it does |
+| Command | What it does |
 | --- | --- |
-| *(none)* | Opens the control panel |
-| `--saver` | Starts the screensaver now, on every monitor; any key or mouse movement ends it |
-| `--daemon` | Puts an icon in the tray and starts the screensaver after the idle wait |
-| `--set-wait N` | Sets the idle wait to N minutes (0 = off); the tray menu can change it too |
-| `--install` / `--uninstall` | Adds or removes the desktop integration |
+| `lights-out` | Opens the control panel |
+| `lights-out --saver` | Starts the screensaver now; any key or mouse movement ends it |
+| `lights-out --set-wait N` | Starts it after N idle minutes (0 = never) |
+| `sudo apt remove lights-out` | Removes it |
 
-**Wayland.** The built-in idle timer reads idle time through X11, which works on X11 sessions and on XWayland in most desktops. If yours doesn't report idle time to apps, skip `--daemon` and let your idle manager start the saver instead:
+Version 1.0 was an AppImage. The first run of 1.1 removes its leftovers from your home folder (`~/.local/bin/LightsOut.AppImage`, its menu entry and its login entry).
 
-```sh
-# swayidle (Sway, river, …)
-swayidle -w timeout 600 '~/.local/bin/LightsOut.AppImage --saver'
-# hypridle (Hyprland), in ~/.config/hypr/hypridle.conf
-listener { timeout = 600; on-timeout = ~/.local/bin/LightsOut.AppImage --saver }
-# xss-lock / xautolock (X11)
-xautolock -time 10 -locker '~/.local/bin/LightsOut.AppImage --saver'
-```
+If the picture flickers, tick **Safe graphics** in the control panel. To be asked for your password when you come back, tick **Ask for my password afterwards**.
 
-The screensaver doesn't lock your session. Keep your desktop's own lock screen for that.
+How it works: `lights-out-idle`, a small C program using about 3 MB, starts at login and watches for idle time. It opens the screensaver itself (Electron) only when it is time.
 
-**Requirements.** x86-64 Linux with glibc 2.28 or newer (Ubuntu 20.04+, Debian 10+, Fedora 30+, and the like). Desktops that can't mount AppImages through FUSE can run it with `--appimage-extract-and-run`, or use the tarball. The app runs with Chromium's sandbox off (`--no-sandbox`), as most Electron AppImages do. It only ever loads its own bundled page.
-
-### Building on Linux, macOS or Windows
+### Building
 
 ```sh
 cd lights-out-linux
 npm ci
-npm run dist    # -> dist/LightsOut-<version>-x86_64.AppImage and dist/LightsOut-<version>-x64.tar.gz
-npm start       # run the control panel from source
+npm run dist    # dist/linux-unpacked (works on Linux, macOS and Windows)
+npm run deb     # dist/lights-out_<version>_amd64.deb (Linux; needs gcc libx11-dev libxss-dev)
 ```
-
-`package-linux.js` writes the AppImage itself: the official type-2 runtime followed by a SquashFS image of the app. It needs no Linux tools, so the same build works from Windows.
 
 ## Windows
 
